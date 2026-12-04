@@ -274,7 +274,7 @@
         <div style="margin-top:2rem"><button id="stop">Runde beenden</button></div>`;
       on("[data-v]", (b) => this.answer(b.dataset.v));
       const inp = $("typed");
-      if (inp) { inp.focus(); const go = () => inp.value.trim() && this.answer(inp.value.trim()); $("check").onclick = go; inp.onkeydown = (e) => e.key === "Enter" && go(); }
+      if (inp) { inp.focus(); const go = () => inp.value.trim() && this.answer(inp.value.trim()); $("check").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; }
       const nx = $("next");
       if (nx) { nx.onclick = () => this.next(); nx.focus(); }
       $("stop").onclick = () => this.end();
@@ -449,7 +449,7 @@
           <button class="primary big" id="next">${session.idx + 1 < session.queue.length ? "Weiter" : "Fertig"}</button>` : ""}
         <div style="margin-top:2rem"><button id="stop">Runde beenden</button></div>`;
       const inp = $("typed");
-      if (inp) { inp.focus(); const go = () => inp.value.trim() && this.answer(inp.value); $("check").onclick = go; inp.onkeydown = (e) => e.key === "Enter" && go(); }
+      if (inp) { inp.focus(); const go = () => inp.value.trim() && this.answer(inp.value); $("check").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; }
       const nx = $("next"); if (nx) { nx.onclick = () => this.next(); nx.focus(); }
       $("stop").onclick = () => this.end();
     },
@@ -535,7 +535,7 @@
           setTimeout(() => this.blitzNext(), 1800);
         }
       };
-      $("check").onclick = go; inp.onkeydown = (e) => e.key === "Enter" && go();
+      $("check").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
       $("stop").onclick = () => { stopTimer(); const m = session.mod; session = null; this.blitzView(m); };
     },
     blitzEnd() {
@@ -720,7 +720,7 @@
       if (inp) {
         inp.focus();
         const go = () => inp.value.trim() && this.answer(inp.value);
-        $("check").onclick = go; inp.onkeydown = (e) => e.key === "Enter" && go();
+        $("check").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
         on("[data-acc]", (b) => { const p = inp.selectionStart ?? inp.value.length; inp.value = inp.value.slice(0, p) + b.dataset.acc + inp.value.slice(inp.selectionEnd ?? p); inp.focus(); inp.setSelectionRange(p + 1, p + 1); });
       }
       const nx = $("next"); if (nx) { nx.onclick = () => this.next(); nx.focus(); }
