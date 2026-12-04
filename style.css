@@ -129,3 +129,8 @@ body.sheet-preview #sheet { display: block; max-width: 720px; margin: 0 auto 2re
 .voc-table td, .voc-table th { border-bottom: 1px solid #999; padding: .55rem .4rem; width: 50%; font-size: 1rem; }
 .voc-table tr { break-inside: avoid; }
 .exam-head, .exam-table th, .exam-table .kat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.listen { text-align: center; padding: .5rem 0; }
+.big-say { font-size: 1.1rem; padding: .8rem 1.1rem; }
+.fr-sol { color: var(--accent); }
+.rec-on { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.small-link { background: none; border: 0; color: var(--muted); text-decoration: underline; font-size: .88rem; padding: .4rem 0; }

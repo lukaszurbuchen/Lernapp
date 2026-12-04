@@ -124,12 +124,12 @@
   function seg(name, values, current, labels) {
     return `<div class="seg">${values.map((v, i) => `<button data-${name}="${v}" class="${current === v ? "on" : ""}">${labels ? labels[i] : v}</button>`).join("")}</div>`;
   }
-  function chipsHtml(names, selected) {
-    return `<div class="chips">${names.map((p) => `<button class="chip ${selected.includes(p) ? "on" : ""}" data-chip="${esc(p)}">${esc(p)}</button>`).join("")}<button class="chip" data-chipall>alle</button></div>`;
+  function chipsHtml(names, selected, key = "c", labels = null) {
+    return `<div class="chips">${names.map((p, i) => `<button class="chip ${selected.includes(p) ? "on" : ""}" data-ck="${key}" data-chip="${esc(p)}">${esc(labels ? labels[i] : p)}</button>`).join("")}<button class="chip" data-ck="${key}" data-chipall>alle</button></div>`;
   }
-  function bindChips(st, key, names, rerender) {
-    on("[data-chip]", (b) => { const p = b.dataset.chip; st[key] = st[key].includes(p) ? st[key].filter((x) => x !== p) : [...st[key], p]; save(); rerender(); });
-    on("[data-chipall]", () => { st[key] = [...names]; save(); rerender(); });
+  function bindChips(st, stKey, names, rerender, key = "c") {
+    $app.querySelectorAll(`[data-ck="${key}"][data-chip]`).forEach((b) => (b.onclick = () => { const p = b.dataset.chip; st[stKey] = st[stKey].includes(p) ? st[stKey].filter((x) => x !== p) : [...st[stKey], p]; save(); rerender(); }));
+    $app.querySelectorAll(`[data-ck="${key}"][data-chipall]`).forEach((b) => (b.onclick = () => { st[stKey] = [...names]; save(); rerender(); }));
   }
   function meter(p) { return `<div class="meter"><div style="width:${p}%"></div></div>`; }
   function concentrationHtml(ev) {
@@ -162,14 +162,36 @@
   }
   function showSheet(html) { $sheet.innerHTML = html; document.body.classList.add("sheet-preview"); }
   const sheetHead = (title) => `<h2>${esc(title)}</h2><div class="meta"><span>Name: ______________________</span><span>${new Date().toLocaleDateString("de-CH")}</span></div>`;
-  function speak(text) {
+  // Französische Stimme: die beste verfügbare wählen
+  let frVoice = null, voicesChecked = false;
+  function pickVoice() {
+    try {
+      const vs = speechSynthesis.getVoices();
+      if (vs.length) voicesChecked = true;
+      const fr = vs.filter((v) => /^fr/i.test(v.lang));
+      frVoice = fr.find((v) => /fr[-_]FR/i.test(v.lang) && /google|natural|premium|enhanced|neural|online/i.test(v.name))
+        || fr.find((v) => /fr[-_]FR/i.test(v.lang)) || fr[0] || null;
+    } catch (e) {}
+  }
+  if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  function speak(text, slow) {
     try {
       if (!window.speechSynthesis) return;
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text.replace(/\//g, ", "));
-      u.lang = "fr-FR"; u.rate = 0.85;
+      u.lang = "fr-FR"; u.rate = slow ? 0.6 : 0.85;
+      if (frVoice) u.voice = frVoice;
       speechSynthesis.speak(u);
     } catch (e) {}
+  }
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  function lev(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
   }
 
   // =====================================================================
@@ -620,13 +642,23 @@
   };
 
   // =====================================================================
-  // ENGINE 3: Vokabeln (Französisch)
+  // ENGINE 3: Vokabeln (Französisch) – Lesen, Schreiben, Hören, Nachsprechen, Sprechen
   // =====================================================================
   const norm = (s) => s.toLowerCase().replace(/[’`´]/g, "'").replace(/\s*\/\s*/g, "/").replace(/\s*,\s*/g, "/").replace(/[.!?]+$/, "").replace(/\s+/g, " ").trim();
   const noAccent = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/œ/g, "oe");
+  const spoken = (s) => noAccent(s.toLowerCase()).replace(/[’']/g, "'").replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
   function mask(fr) {
     return fr.split(" ").map((w, i) => (["le", "la", "les", "un", "une", "l'", "du", "des", "de", "je", "j'ai"].includes(w.toLowerCase()) && i === 0 ? w : w[0] + w.slice(1).replace(/[^\s\/,'-]/g, "_"))).join(" ");
   }
+  const MODES = {
+    fd: { label: "Lesen", info: "Französisch sehen, Deutsch auswählen" },
+    df: { label: "Schreiben", info: "Deutsch sehen, Französisch zuerst auswählen, später schreiben" },
+    hr: { label: "Hören", info: "Französisch hören, zuerst auswählen, später schreiben (Diktat)" },
+    ns: { label: "Nachsprechen", info: "Anhören, nachsprechen, dich aufnehmen und vergleichen" },
+    sp: { label: "Sprechen", info: "Deutsch sehen, laut auf Französisch sagen" },
+  };
+  const MODE_KEYS = Object.keys(MODES);
+  const WRITE_FROM_BOX = 2; // ab hier muss geschrieben statt ausgewählt werden
 
   const Voci = {
     prepare(mod) {
@@ -635,33 +667,37 @@
         opt = opt || {};
         const base = mod.id + ":" + hash(fr + "|" + de);
         const accept = [fr, ...(opt.auch || [])].map(norm);
-        mod.items.push({ id: base + ":df", dir: "de-fr", fr, de, grp, accept, info: opt.info });
-        mod.items.push({ id: base + ":fd", dir: "fr-de", fr, de, grp, accept, info: opt.info });
+        MODE_KEYS.forEach((k) => mod.items.push({ id: base + ":" + k, mode: k, fr, de, grp, accept, info: opt.info }));
       }));
     },
-    summary(mod) { const df = mod.items.filter((i) => i.dir === "de-fr"); return `${df.filter((i) => sitzt(i.id)).length} von ${df.length} Wörtern kannst du auf Französisch`; },
-    st(mod) { return settings(mod, { grps: mod.standard || Object.keys(mod.gruppen), dir: "beide", count: 20, printDir: "de-fr" }); },
-    pool(mod) { const st = this.st(mod); return mod.items.filter((i) => st.grps.includes(i.grp) && (st.dir === "beide" || i.dir === st.dir)); },
+    summary(mod) { const df = mod.items.filter((i) => i.mode === "df"); return `${df.filter((i) => sitzt(i.id)).length} von ${df.length} Wörtern kannst du auf Französisch`; },
+    st(mod) { return settings(mod, { grps: mod.standard || Object.keys(mod.gruppen), modes: ["fd", "df", "hr"], count: 20, printDir: "de-fr" }); },
+    pool(mod) { const st = this.st(mod); return mod.items.filter((i) => st.grps.includes(i.grp) && st.modes.includes(i.mode)); },
+    stage(it) { return (it.mode === "df" || it.mode === "hr") && (state.items[it.id] || {}).box >= WRITE_FROM_BOX ? "write" : "choice"; },
 
     view(mod) {
       clearScreen();
       const st = this.st(mod), names = Object.keys(mod.gruppen), n = this.pool(mod).length;
+      const noVoice = window.speechSynthesis && voicesChecked && !frVoice;
       $app.innerHTML = `
         <div class="fach">${esc(mod.fach)}</div><h1>${esc(mod.titel)}</h1>
         <div class="card stack">
-          <div><b>Welche Wörter?</b></div>${chipsHtml(names, st.grps)}
-          <div class="row"><span>Richtung:</span>${seg("dir", ["de-fr", "fr-de", "beide"], st.dir, ["Deutsch → Franz", "Franz → Deutsch", "beide"])}</div>
-          <div class="row"><span>Wörter pro Runde:</span>${seg("count", [10, 20, 30], st.count)}</div>
-          <div class="muted">Deutsch → Franz: du schreibst das Wort. Franz → Deutsch: du wählst aus. ${n} Karten in dieser Auswahl.</div>
+          <div><b>Welche Wörter?</b></div>${chipsHtml(names, st.grps, "g")}
+          <div><b>Wie üben?</b></div>${chipsHtml(MODE_KEYS, st.modes, "m", MODE_KEYS.map((k) => MODES[k].label))}
+          <div class="muted small">${st.modes.map((k) => `<b>${MODES[k].label}:</b> ${MODES[k].info}`).join("<br>")}</div>
+          <div class="row"><span>Karten pro Runde:</span>${seg("count", [10, 20, 30], st.count)}</div>
+          <div class="muted">${n} Karten in dieser Auswahl. Neue Wörter wählst du zuerst aus. Wenn du ein Wort 2× hintereinander richtig hattest, schreibst du es.</div>
+          ${noVoice ? `<div class="hint">Auf diesem Gerät ist keine französische Stimme installiert. Die Aussprache klingt deshalb falsch. In den Einstellungen unter Sprache/Sprachausgabe kann man Französisch hinzufügen.</div>` : ""}
+          ${st.modes.includes("sp") && !SpeechRec ? `<div class="hint">Dieser Browser kann Sprache nicht erkennen. Beim Sprechen kontrollierst du dich selber. Mit Chrome oder Edge prüft die App, was du sagst.</div>` : ""}
         </div>
         <div class="stack">
           <button class="primary big" id="go" ${n ? "" : "disabled"}>Üben</button>
           <button class="big" id="print">Wörtliblatt zum Drucken</button>
-          <button class="big" id="list">Wörterliste ansehen</button>
+          <button class="big" id="list">Wörterliste ansehen und anhören</button>
           <button class="big" id="progress">Mein Fortschritt</button>
         </div>`;
-      bindChips(st, "grps", names, () => this.view(mod));
-      on("[data-dir]", (b) => { st.dir = b.dataset.dir; save(); this.view(mod); });
+      bindChips(st, "grps", names, () => this.view(mod), "g");
+      bindChips(st, "modes", MODE_KEYS, () => this.view(mod), "m");
       on("[data-count]", (b) => { st.count = +b.dataset.count; save(); this.view(mod); });
       $("go").onclick = () => this.start(mod);
       $("print").onclick = () => this.printView(mod);
@@ -672,64 +708,215 @@
     list(mod) {
       clearScreen();
       $app.innerHTML = `<div class="fach">${esc(mod.fach)} · ${esc(mod.titel)}</div><h1>Wörterliste</h1>
-        ${Object.entries(mod.gruppen).map(([g, l]) => `<h2>${esc(g)}</h2><table>${l.map(([fr, de]) => `<tr><td><button class="say" data-say="${esc(fr)}" aria-label="anhören">🔊</button> ${esc(fr)}</td><td>${esc(de)}</td></tr>`).join("")}</table>`).join("")}
+        <p class="muted">🔊 normal · 🐢 langsam</p>
+        ${Object.entries(mod.gruppen).map(([g, l]) => `<h2>${esc(g)}</h2><table>${l.map(([fr, de]) => `<tr><td style="white-space:nowrap"><button class="say" data-say="${esc(fr)}">🔊</button><button class="say" data-slow="${esc(fr)}">🐢</button></td><td>${esc(fr)}</td><td>${esc(de)}</td></tr>`).join("")}</table>`).join("")}
         <div style="margin-top:1.5rem"><button class="big" id="back">Zurück</button></div>`;
       on("[data-say]", (b) => speak(b.dataset.say));
+      on("[data-slow]", (b) => speak(b.dataset.slow, true));
       $("back").onclick = () => this.view(mod);
     },
 
     start(mod) {
       const st = this.st(mod);
-      session = { mod, st, queue: pickDue(this.pool(mod), st.count), idx: 0, id: Date.now().toString(36), start: Date.now(), requeued: new Set(), ok: 0, all: 0, byGroup: {} };
+      // gleiche Wörter nicht direkt hintereinander in verschiedenen Übungsarten
+      const q = pickDue(this.pool(mod), st.count);
+      for (let i = 1; i < q.length; i++) if (q[i].fr === q[i - 1].fr) { const j = q.findIndex((x, k) => k > i && x.fr !== q[i - 1].fr); if (j > 0) [q[i], q[j]] = [q[j], q[i]]; }
+      session = { mod, st, queue: q, idx: 0, id: Date.now().toString(36), start: Date.now(), requeued: new Set(), ok: 0, all: 0, byGroup: {} };
       startTimer();
       this.newCard();
     },
+    distract(it, field) {
+      const seen = new Set([it[field]]);
+      const others = shuffle(session.mod.items.filter((x) => x.mode === "fd" && !seen.has(x[field])))
+        .sort((a, b) => (a.grp === it.grp ? 0 : 1) - (b.grp === it.grp ? 0 : 1));
+      const out = [];
+      for (const o of others) { if (!seen.has(o[field])) { seen.add(o[field]); out.push(o[field]); } if (out.length === 3) break; }
+      return shuffle([it[field], ...out]);
+    },
     newCard() {
-      const it = session.queue[session.idx];
+      this.stopRec();
+      const it = session.queue[session.idx], stage = this.stage(it);
       let opts = null;
-      if (it.dir === "fr-de") {
-        const others = shuffle(session.mod.items.filter((x) => x.dir === "fr-de" && x.de !== it.de)).sort((a, b) => (a.grp === it.grp ? 0 : 1) - (b.grp === it.grp ? 0 : 1)).slice(0, 3);
-        opts = shuffle([it.de, ...others.map((o) => o.de)]);
-      }
-      session.cur = { it, opts, tries: 0, wrong: [], done: false, ok: false, copy: false, msg: "" };
+      if (it.mode === "fd") opts = this.distract(it, "de");
+      else if ((it.mode === "df" || it.mode === "hr") && stage === "choice") opts = this.distract(it, "fr");
+      session.cur = { it, stage, opts, tries: 0, wrong: [], done: false, ok: false, copy: false, msg: "", played: false, rec: null, recording: false, listening: false, revealed: false };
       this.render();
     },
+
     render() {
-      const c = session.cur, it = c.it;
-      const prompt = it.dir === "fr-de"
-        ? `<div class="muted">Was heisst auf Deutsch?</div><div class="word">${esc(it.fr)} <button class="say" id="say">🔊</button></div>`
-        : `<div class="muted">Wie heisst auf Französisch?</div><div class="word">${esc(it.de)}</div>${it.info ? `<div class="muted">(${esc(it.info)})</div>` : ""}`;
+      const c = session.cur, it = c.it, m = it.mode;
+      const sayBtns = `<button class="say" data-say="${esc(it.fr)}" title="anhören">🔊</button><button class="say" data-slow="${esc(it.fr)}" title="langsam">🐢</button>`;
+      let prompt;
+      if (m === "fd") prompt = `<div class="muted">Was heisst auf Deutsch?</div><div class="word">${esc(it.fr)} ${sayBtns}</div>`;
+      else if (m === "df") prompt = `<div class="muted">Wie heisst auf Französisch? ${c.stage === "choice" ? "(auswählen)" : "(schreiben)"}</div><div class="word">${esc(it.de)}</div>${it.info ? `<div class="muted">(${esc(it.info)})</div>` : ""}`;
+      else if (m === "hr") prompt = `<div class="muted">Hör gut zu. ${c.stage === "choice" ? "Welches Wort war es?" : "Schreib, was du hörst."}</div>
+          <div class="listen">${c.done ? `<div class="word">${esc(it.fr)}</div><div class="muted">${esc(it.de)}</div>` : ""}<div class="row" style="justify-content:center"><button class="big-say" data-say="${esc(it.fr)}">🔊 Anhören</button><button class="big-say" data-slow="${esc(it.fr)}">🐢 Langsam</button></div></div>`;
+      else if (m === "ns") prompt = `<div class="muted">Hör zu und sprich nach.</div><div class="word">${esc(it.fr)} ${sayBtns}</div><div class="muted">${esc(it.de)}</div>`;
+      else prompt = `<div class="muted">Sag es laut auf Französisch:</div><div class="word">${esc(it.de)}</div>${c.revealed || c.done ? `<div class="word fr-sol">${esc(it.fr)} ${sayBtns}</div>` : ""}`;
+
       let controls = "";
       if (!c.done) {
-        if (it.dir === "fr-de") controls = `<div class="options words">${c.opts.map((o) => `<button data-v="${esc(o)}" ${c.wrong.includes(o) ? 'class="wrong" disabled' : ""}>${esc(o)}</button>`).join("")}</div>`;
-        else controls = `<div class="row" style="margin-top:1rem"><input class="type" id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="fr" placeholder="${c.copy ? "Schreib es einmal ab" : "auf Französisch"}"><button class="primary" id="check">Prüfen</button></div>
+        if (c.opts) controls = `<div class="options words">${c.opts.map((o) => `<button data-v="${esc(o)}" ${c.wrong.includes(o) ? 'class="wrong" disabled' : ""}>${esc(o)}</button>`).join("")}</div>`;
+        else if (m === "df" || m === "hr") controls = `<div class="row" style="margin-top:1rem"><input class="type" id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="fr" placeholder="${c.copy ? "Schreib es einmal ab" : "auf Französisch"}"><button class="primary" id="check">Prüfen</button></div>
           <div class="accents">${["é", "è", "ê", "à", "â", "ç", "î", "ô", "û", "ë", "'"].map((a) => `<button data-acc="${a}">${a}</button>`).join("")}</div>`;
+        else if (m === "ns") controls = this.nsControls();
+        else controls = this.spControls();
       } else {
-        controls = `<button class="primary big" id="next" style="margin-top:1rem">${session.idx + 1 < session.queue.length ? "Weiter" : "Fertig"}</button>`;
+        controls = `${m === "df" || m === "fd" ? `<div class="muted" style="margin-top:.6rem">${esc(it.fr)} = ${esc(it.de)} ${sayBtns}</div>` : ""}
+          <button class="primary big" id="next" style="margin-top:1rem">${session.idx + 1 < session.queue.length ? "Weiter" : "Fertig"}</button>`;
       }
       $app.innerHTML = `
-        <div class="status"><span>Wort ${session.idx + 1} von ${session.queue.length} · ${esc(it.grp)}</span><span id="clock">${fmtTime(Date.now() - session.start)}</span></div>
+        <div class="status"><span>Karte ${session.idx + 1} von ${session.queue.length} · ${MODES[m].label}</span><span id="clock">${fmtTime(Date.now() - session.start)}</span></div>
         <div class="bar"><div style="width:${pct(session.idx, session.queue.length)}%"></div></div>
         <div class="card">${prompt}</div>
-        ${controls}${c.msg}
+        ${c.done ? c.msg + controls : controls + c.msg}
         <div style="margin-top:2rem"><button id="stop">Runde beenden</button></div>`;
-      if ($("say")) $("say").onclick = () => speak(it.fr);
+
       on("[data-say]", (b) => speak(b.dataset.say));
+      on("[data-slow]", (b) => speak(b.dataset.slow, true));
       on("[data-v]", (b) => this.answer(b.dataset.v));
+      on("[data-rate]", (b) => this.selfRate(b.dataset.rate === "1"));
       const inp = $("typed");
       if (inp) {
         inp.focus();
         const go = () => inp.value.trim() && this.answer(inp.value);
-        $("check").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+        $("check").onclick = go;
+        inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
         on("[data-acc]", (b) => { const p = inp.selectionStart ?? inp.value.length; inp.value = inp.value.slice(0, p) + b.dataset.acc + inp.value.slice(inp.selectionEnd ?? p); inp.focus(); inp.setSelectionRange(p + 1, p + 1); });
       }
+      if ($("rec")) $("rec").onclick = () => (c.recording ? this.stopRec() : this.startRec());
+      if ($("playme")) $("playme").onclick = () => { try { new Audio(c.rec).play(); } catch (e) {} };
+      if ($("listen")) $("listen").onclick = () => this.listen();
+      if ($("giveup")) $("giveup").onclick = () => { this.stopRec(); this.finish(false); c.revealed = true; c.msg = `<div class="feedback bad">So heisst es. Hör gut zu und sprich es nach.</div>`; speak(it.fr); this.render(); };
+      if ($("reveal")) $("reveal").onclick = () => { c.revealed = true; speak(it.fr); this.render(); };
+      if ($("override")) $("override").onclick = () => { c.done = false; this.finish(true); c.msg = `<div class="feedback ok">Gut, zählt als richtig.</div>`; this.render(); };
       const nx = $("next"); if (nx) { nx.onclick = () => this.next(); nx.focus(); }
-      $("stop").onclick = () => this.end();
+      $("stop").onclick = () => { this.stopRec(); this.end(); };
+      // beim Hören und Nachsprechen automatisch einmal vorspielen
+      if ((m === "hr" || m === "ns") && !c.played && !c.done) { c.played = true; setTimeout(() => speak(it.fr), 250); }
     },
+
+    // ---- Nachsprechen ----
+    nsControls() {
+      const c = session.cur;
+      if (!canRecord) return `<div class="hint">Sprich das Wort 2–3× laut nach. Klingt es gleich wie das Original?</div>${this.rateButtons()}`;
+      return `<div class="stack" style="margin-top:1rem">
+          <button class="big ${c.recording ? "rec-on" : ""}" id="rec">${c.recording ? "⏹ Stopp" : c.rec ? "🎙 Nochmals aufnehmen" : "🎙 Aufnehmen"}</button>
+          ${c.rec ? `<div class="row"><button class="big-say" data-say="${esc(c.it.fr)}">🔊 Original</button><button class="big-say" id="playme">▶ Ich</button></div>
+            <div class="muted">Hör beides nacheinander an. Klingt es gleich?</div>${this.rateButtons()}` : `<div class="muted">Tippe auf Aufnehmen, sprich das Wort und tippe auf Stopp.</div>`}
+        </div>`;
+    },
+    rateButtons() { return `<div class="row" style="margin-top:.6rem"><button class="primary" data-rate="1">✓ Klingt gleich</button><button data-rate="0">Noch nicht so gut</button></div>`; },
+    async startRec() {
+      const c = session.cur;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const rec = new MediaRecorder(stream), chunks = [];
+        rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        rec.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          if (session && session.cur === c) { c.rec = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); c.recording = false; this.render(); try { new Audio(c.rec).play(); } catch (e) {} }
+        };
+        c.recorder = rec; c.recording = true; rec.start();
+        c.autoStop = setTimeout(() => this.stopRec(), 6000);
+        this.render();
+      } catch (e) {
+        c.msg = `<div class="hint">Das Mikrofon ist nicht erlaubt. Erlaube es im Browser (Schloss-Symbol neben der Adresse) oder sprich einfach laut nach und bewerte dich selber.</div>${this.rateButtons()}`;
+        this.render();
+      }
+    },
+    stopRec() {
+      const c = session && session.cur;
+      if (!c) return;
+      clearTimeout(c.autoStop);
+      if (c.recorder && c.recorder.state === "recording") c.recorder.stop();
+      if (c.recognizer) { try { c.recognizer.abort(); } catch (e) {} c.recognizer = null; }
+    },
+    selfRate(ok) {
+      const c = session.cur;
+      this.finish(ok);
+      c.msg = ok ? `<div class="feedback ok">Super!</div>` : `<div class="feedback bad">Das Wort kommt nochmals. Hör es dir langsam an 🐢.</div>`;
+      this.render();
+    },
+
+    // ---- Sprechen ----
+    spControls() {
+      const c = session.cur;
+      if (!SpeechRec || c.fallback) {
+        return c.revealed
+          ? `<div class="muted" style="margin-top:.8rem">Hattest du es richtig gesagt?</div><div class="row"><button class="primary" data-rate="1">✓ Ja</button><button data-rate="0">Nein</button></div>`
+          : `<div class="muted" style="margin-top:.8rem">Sag es laut, dann schau nach.</div><button class="big" id="reveal">Lösung zeigen und anhören</button>`;
+      }
+      return `<button class="big ${c.listening ? "rec-on" : ""}" id="listen" style="margin-top:1rem" ${c.listening ? "disabled" : ""}>${c.listening ? "🎙 Ich höre zu …" : "🎙 Jetzt sprechen"}</button>
+        <button class="small-link" id="giveup">Ich weiss es nicht, Lösung zeigen</button>`;
+    },
+    listen() {
+      const c = session.cur, it = c.it;
+      let r;
+      try { r = new SpeechRec(); } catch (e) { return; }
+      r.lang = "fr-FR"; r.maxAlternatives = 5; r.interimResults = false; r.continuous = false;
+      c.recognizer = r; c.listening = true; c.msg = ""; this.render();
+      let got = false;
+      r.onresult = (e) => {
+        got = true; clearTimeout(c.listenTimer);
+        const alts = Array.from(e.results[0]).map((a) => a.transcript);
+        this.judgeSpoken(alts);
+      };
+      r.onerror = (e) => {
+        c.listening = false;
+        if (!["no-speech", "aborted", "not-allowed"].includes(e.error)) {
+          c.fallback = true;
+          c.msg = `<div class="hint">Die Spracherkennung funktioniert hier gerade nicht. Sag das Wort laut und kontrolliere dich selber.</div>`;
+          if (session && session.cur === c) this.render();
+          return;
+        }
+        c.msg = `<div class="hint">${e.error === "not-allowed" ? "Das Mikrofon ist nicht erlaubt. Erlaube es im Browser (Schloss-Symbol neben der Adresse)." : "Ich habe nichts gehört. Tippe nochmals auf «Jetzt sprechen» und sprich deutlich."}</div>`;
+        if (session && session.cur === c) this.render();
+      };
+      r.onend = () => { if (!got && c.listening) { c.listening = false; if (session && session.cur === c) this.render(); } };
+      clearTimeout(c.listenTimer);
+      c.listenTimer = setTimeout(() => {
+        if (c.listening && !got) { try { r.abort(); } catch (e) {} c.listening = false; c.msg = `<div class="hint">Ich habe nichts verstanden. Tippe nochmals auf «Jetzt sprechen» oder lass dir die Lösung zeigen.</div>`; if (session && session.cur === c) this.render(); }
+      }, 8000);
+      try { r.start(); } catch (e) { c.listening = false; this.render(); }
+    },
+    judgeSpoken(alts) {
+      const c = session.cur, it = c.it;
+      c.listening = false;
+      const targets = new Set();
+      it.accept.forEach((a) => { targets.add(spoken(a.replace(/\//g, " "))); a.split("/").forEach((p) => targets.add(spoken(p))); });
+      const heard = alts.map(spoken);
+      const close = (h, t) => h === t || h.includes(t) || lev(h, t) <= Math.max(1, Math.floor(t.length * 0.2));
+      const ok = heard.some((h) => [...targets].some((t) => close(h, t)));
+      const said = esc(alts[0] || "");
+      if (ok) {
+        this.finish(c.tries === 0);
+        c.msg = `<div class="feedback ok">Richtig! Ich habe «${said}» verstanden.</div>`;
+      } else if (c.tries === 0) {
+        c.tries++;
+        c.msg = `<div class="hint">Ich habe «${said}» verstanden. Das passt noch nicht.<br><b>Tipp:</b> ${esc(mask(it.fr))}. Versuch es nochmals.</div>`;
+      } else {
+        this.finish(false);
+        c.msg = `<div class="feedback bad">Ich habe «${said}» verstanden. Richtig ist <b>${esc(it.fr)}</b>. Hör es dir an und sprich nach.</div>
+          <button class="small-link" id="override">Ich habe es richtig gesagt, die Erkennung lag falsch</button>`;
+        speak(it.fr);
+      }
+      this.render();
+    },
+
+    // ---- Auswerten ----
     finish(ok) {
       const c = session.cur, it = c.it;
+      if (c.done) return;
       c.done = true; c.ok = ok;
-      logEvent({ p: it.grp, dir: it.dir, ok: ok ? 1 : 0 });
+      if (c.logged) {
+        // nachträglich korrigiert (Erkennung lag falsch)
+        const e = state.events[state.events.length - 1]; if (e) e.ok = 1;
+        const b = session.byGroup[it.grp]; if (b) b[0]++; session.ok++;
+        rate(it.id, true); save(); return;
+      }
+      c.logged = true;
+      logEvent({ p: it.grp, mode: it.mode, ok: ok ? 1 : 0 });
       session.all++; if (ok) session.ok++;
       const b = (session.byGroup[it.grp] = session.byGroup[it.grp] || [0, 0]); b[1]++; if (ok) b[0]++;
       rate(it.id, ok);
@@ -737,17 +924,24 @@
       save();
     },
     answer(v) {
-      const c = session.cur, it = c.it;
+      const c = session.cur, it = c.it, m = it.mode;
       const say = `<button class="say" data-say="${esc(it.fr)}">🔊</button>`;
-      if (it.dir === "fr-de") {
-        if (v === it.de) { this.finish(c.tries === 0); c.msg = `<div class="feedback ok">Richtig! ${esc(it.fr)} = ${esc(it.de)} ${say}</div>`; }
-        else if (c.tries >= 1) { c.wrong.push(v); this.finish(false); c.msg = `<div class="feedback bad">${esc(it.fr)} heisst <b>${esc(it.de)}</b>. ${say}</div>`; }
-        else { c.tries++; c.wrong.push(v); c.msg = `<div class="hint"><b>Noch nicht.</b> Tipp: Es fängt mit «${esc(it.de.replace(/^(der|die|das|ein|eine) /i, "").slice(0, 2))}…» an. Versuch es nochmals.</div>`; }
+      if (c.opts) {
+        const target = m === "fd" ? it.de : it.fr;
+        if (v === target) { this.finish(c.tries === 0); c.msg = `<div class="feedback ok">Richtig! ${m === "hr" ? "" : say}</div>`; if (m !== "fd") speak(it.fr); }
+        else if (c.tries >= 1) { c.wrong.push(v); this.finish(false); c.msg = `<div class="feedback bad">Richtig ist <b>${esc(target)}</b>. ${say}</div>`; speak(it.fr); }
+        else {
+          c.tries++; c.wrong.push(v);
+          const tip = m === "fd" ? `Es fängt mit «${esc(it.de.replace(/^(der|die|das|ein|eine) /i, "").slice(0, 2))}…» an.`
+            : m === "hr" ? "Hör nochmals genau hin, am besten langsam 🐢." : `Es fängt mit «${esc(it.fr.slice(0, 3))}…» an.`;
+          c.msg = `<div class="hint"><b>Noch nicht.</b> Tipp: ${tip} Versuch es nochmals.</div>`;
+        }
+        if (c.done && m === "hr") c.msg += "";
         return this.render();
       }
       const n = norm(v);
       if (c.copy) {
-        if (it.accept.includes(n)) { c.done = true; c.msg = `<div class="feedback ok">Gut abgeschrieben! ${say}</div>`; }
+        if (it.accept.includes(n)) { c.copy = false; c.done = true; c.msg = `<div class="feedback ok">Gut abgeschrieben! ${say}</div>`; }
         else c.msg = `<div class="hint">Schau genau hin: <b>${esc(it.fr)}</b></div>`;
         return this.render();
       }
@@ -766,27 +960,36 @@
         this.finish(false);
         c.done = false; c.copy = true;
         c.msg = `<div class="feedback bad">Richtig ist: <b>${esc(it.fr)}</b> ${say}<br>Schreib es einmal richtig ab, dann geht's weiter.</div>`;
+        speak(it.fr);
       }
       this.render();
     },
-    next() { session.idx++; if (session.idx >= session.queue.length) this.end(); else this.newCard(); },
-    end() { const m = session.mod; summaryScreen("Wörtern", session.byGroup, () => this.start(m), () => this.view(m)); },
+    next() { this.stopRec(); session.idx++; if (session.idx >= session.queue.length) this.end(); else this.newCard(); },
+    end() { const m = session.mod; summaryScreen("Karten", session.byGroup, () => this.start(m), () => this.view(m)); },
 
     progress(mod) {
       clearScreen();
       const ev = state.events.filter((e) => e.m === mod.id);
-      const rows = Object.keys(mod.gruppen).map((g) => {
-        const df = mod.items.filter((i) => i.grp === g && i.dir === "de-fr"), fd = mod.items.filter((i) => i.grp === g && i.dir === "fr-de");
-        const a = df.filter((i) => sitzt(i.id)).length, b = fd.filter((i) => sitzt(i.id)).length;
-        return `<tr><td>${esc(g)}</td><td>${a}/${df.length}</td><td>${b}/${fd.length}</td><td style="width:30%">${meter(pct(a + b, df.length + fd.length))}</td></tr>`;
+      const st = this.st(mod);
+      const modeRows = MODE_KEYS.map((k) => {
+        const its = mod.items.filter((i) => i.mode === k && st.grps.includes(i.grp)), a = its.filter((i) => sitzt(i.id)).length;
+        const writes = k === "df" || k === "hr" ? its.filter((i) => (state.items[i.id] || {}).box >= WRITE_FROM_BOX).length : null;
+        return `<tr><td>${MODES[k].label}</td><td>${a}/${its.length}</td><td style="width:35%">${meter(pct(a, its.length))}</td><td class="muted">${writes !== null ? writes + " schon schreiben" : ""}</td></tr>`;
       }).join("");
-      const hard = mod.items.filter((i) => (state.items[i.id] || {}).n && (state.items[i.id] || {}).box === 0).slice(0, 15);
+      const grpRows = Object.keys(mod.gruppen).map((g) => {
+        const its = mod.items.filter((i) => i.grp === g), a = its.filter((i) => sitzt(i.id)).length;
+        return `<tr><td>${esc(g)}</td><td style="width:45%">${meter(pct(a, its.length))}</td><td>${pct(a, its.length)} %</td></tr>`;
+      }).join("");
+      const seen = new Set();
+      const hard = mod.items.filter((i) => (state.items[i.id] || {}).n && (state.items[i.id] || {}).box === 0 && !seen.has(i.fr) && seen.add(i.fr)).slice(0, 15);
       $app.innerHTML = `<div class="fach">${esc(mod.fach)} · ${esc(mod.titel)}</div><h1>Mein Fortschritt</h1>
-        <h2>Wörter, die sitzen</h2><p class="muted">Ein Wort sitzt, wenn du es 3× hintereinander richtig hattest.</p>
-        <table><tr><th>Gruppe</th><th>De → Fr</th><th>Fr → De</th><th></th></tr>${rows}</table>
-        ${hard.length ? `<h2>Noch schwierig</h2><div class="card">${hard.map((i) => `${esc(i.fr)} = ${esc(i.de)}`).join("<br>")}</div>` : ""}
+        <h2>Pro Übungsart</h2><p class="muted">Für deine gewählten Wörter. Ein Wort sitzt, wenn du es 3× hintereinander richtig hattest.</p>
+        <table><tr><th>Übung</th><th>sitzt</th><th></th><th></th></tr>${modeRows}</table>
+        <h2>Pro Gruppe</h2><table>${grpRows}</table>
+        ${hard.length ? `<h2>Noch schwierig</h2><div class="card">${hard.map((i) => `<button class="say" data-say="${esc(i.fr)}">🔊</button> ${esc(i.fr)} = ${esc(i.de)}`).join("<br>")}</div>` : ""}
         ${daysHtml(ev)}${concentrationHtml(ev)}
         <div class="stack" style="margin-top:1.5rem"><button class="big" id="back">Zurück</button><button id="reset" class="muted">Fortschritt für dieses Thema löschen</button></div>`;
+      on("[data-say]", (b) => speak(b.dataset.say));
       $("back").onclick = () => this.view(mod);
       resetButton(mod, () => this.progress(mod));
     },
@@ -807,10 +1010,9 @@
       this.sheet(mod);
     },
     sheet(mod) {
-      const st = this.st(mod);
-      const pool = mod.items.filter((i) => st.grps.includes(i.grp) && i.dir === st.printDir);
+      const st = this.st(mod), df = st.printDir === "de-fr";
+      const pool = mod.items.filter((i) => st.grps.includes(i.grp) && i.mode === (df ? "df" : "fd"));
       const items = pickDue(pool, pool.length);
-      const df = st.printDir === "de-fr";
       const q = (i) => (df ? i.de : i.fr), a = (i) => (df ? i.fr : i.de);
       showSheet(`<div class="sheet">${sheetHead(mod.titel + (df ? " · Deutsch → Französisch" : " · Französisch → Deutsch"))}
         <table class="voc-table"><tr><th>${df ? "Deutsch" : "Französisch"}</th><th>${df ? "Französisch" : "Deutsch"}</th></tr>${items.map((i) => `<tr><td>${esc(q(i))}</td><td></td></tr>`).join("")}</table>

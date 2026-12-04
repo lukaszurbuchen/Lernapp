@@ -5,7 +5,13 @@ Lern-Webapp für Deutsch, Mathe und Französisch (6. Klasse). Läuft im Browser 
 ## Fächer
 - **Deutsch – Wortpaare 6–11:** Lückensätze (den/denn, viel/fiel, war/wahr, seid/seit, Mann/man, lernen/lehren/leeren)
 - **Mathe – Sachrechnen im Kopf:** Geld, Zeit, Geschwindigkeit, Massstab. Jede Aufgabe wird neu erzeugt (andere Zahlen). Dazu eine Blitzrunde fürs Tempo und ein Prüfungsblatt im Stil der LU.
-- **Französisch – Unité 3:** Wörtli Deutsch → Französisch (schreiben, mit Akzent-Tasten und Aussprache) und Französisch → Deutsch (auswählen). Wörtliblatt zum Drucken.
+- **Französisch – Unité 3:** fünf Übungsarten, frei kombinierbar:
+  - Lesen (Franz → Deutsch auswählen)
+  - Schreiben (Deutsch → Franz; neue Wörter zuerst auswählen, ab 2× richtig schreiben)
+  - Hören / Diktat (Wort hören, zuerst auswählen, später schreiben)
+  - Nachsprechen (anhören, sich aufnehmen, vergleichen; braucht Mikrofon)
+  - Sprechen (deutsches Wort laut auf Französisch sagen; automatische Kontrolle nur in Chrome/Edge, sonst Selbstkontrolle)
+  - Wörtliblatt zum Drucken
 
 ## Was die App kann
 - **Üben:** Lückensätze. Beim ersten Fehler kommt ein Tipp, dann darf Timm nochmals probieren. Falsche Sätze kommen am Ende der Runde nochmals.
