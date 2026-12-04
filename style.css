@@ -94,3 +94,38 @@ body.sheet-preview #sheet { display: block; max-width: 720px; margin: 0 auto 2re
   #sheet { display: block !important; border: 0 !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
   @page { margin: 18mm 16mm; }
 }
+
+/* Mathe */
+.task { font-size: 1.08rem; line-height: 1.6; }
+.preis { background: var(--accent-soft); border-radius: 8px; padding: .5rem .8rem; margin: .5rem 0; font-size: .98rem; }
+.weg { margin-top: 1rem; }
+.weg ol { margin: .4rem 0 .8rem; padding-left: 1.4rem; }
+.weg p { margin: .3rem 0 .2rem; }
+.small { font-size: .85rem; }
+.exam-head { display: flex; justify-content: space-between; background: #000; color: #fff; padding: .3rem .6rem; font-size: 1rem; }
+.exam-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .6rem 0; font-size: .95rem; }
+.exam-table { width: 100%; border-collapse: collapse; margin-top: .5rem; font-size: .9rem; }
+.exam-table th, .exam-table td { border: 1px solid #000; padding: .35rem .4rem; vertical-align: top; }
+.exam-table th { background: #eee; color: #000; font-size: .85rem; }
+.exam-table td:nth-child(1) { width: 2.2rem; }
+.exam-table .task-row td:nth-child(2) { width: 38%; }
+.exam-table .task-row td:nth-child(3) { width: 30%; }
+.exam-table .task-row td:nth-child(4) { width: 22%; }
+.exam-table .task-row { height: 5.5cm; }
+.exam-table .task-row .pts { text-align: right; vertical-align: bottom; width: 3rem; }
+.exam-table .kat td { background: #ccc; font-weight: 700; text-align: center; padding: .15rem; }
+.exam-table .preis { background: none; padding: 0; margin: .3rem 0; font-size: .85rem; }
+.exam-table tr { break-inside: avoid; page-break-inside: avoid; }
+.sol-table td { font-size: .9rem; }
+
+/* Französisch */
+.word { font-size: 1.6rem; font-weight: 600; margin: .3rem 0; }
+.say { border: 0; background: none; padding: 0 .2rem; font-size: 1.1rem; cursor: pointer; }
+.options.words { grid-template-columns: 1fr; }
+.options.words button { font-size: 1.05rem; text-align: left; padding: .8rem 1rem; }
+.accents { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .5rem; }
+.accents button { padding: .35rem .7rem; font-size: 1.05rem; }
+.voc-table { width: 100%; border-collapse: collapse; }
+.voc-table td, .voc-table th { border-bottom: 1px solid #999; padding: .55rem .4rem; width: 50%; font-size: 1rem; }
+.voc-table tr { break-inside: avoid; }
+.exam-head, .exam-table th, .exam-table .kat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
