@@ -652,8 +652,8 @@
   }
   const MODES = {
     fd: { label: "Lesen", info: "Französisch sehen, Deutsch auswählen" },
-    df: { label: "Schreiben", info: "Deutsch sehen, Französisch zuerst auswählen, später schreiben" },
-    hr: { label: "Hören", info: "Französisch hören, zuerst auswählen, später schreiben (Diktat)" },
+    df: { label: "Schreiben", info: "Deutsch sehen, Französisch schreiben" },
+    hr: { label: "Hören", info: "Französisch hören und aufschreiben (Diktat)" },
     ns: { label: "Nachsprechen", info: "Anhören, nachsprechen, dich aufnehmen und vergleichen" },
     sp: { label: "Sprechen", info: "Deutsch sehen, laut auf Französisch sagen" },
   };
@@ -671,9 +671,13 @@
       }));
     },
     summary(mod) { const df = mod.items.filter((i) => i.mode === "df"); return `${df.filter((i) => sitzt(i.id)).length} von ${df.length} Wörtern kannst du auf Französisch`; },
-    st(mod) { return settings(mod, { grps: mod.standard || Object.keys(mod.gruppen), modes: ["fd", "df", "hr"], count: 20, printDir: "de-fr" }); },
+    st(mod) { return settings(mod, { grps: mod.standard || Object.keys(mod.gruppen), modes: ["fd", "df", "hr"], count: 20, printDir: "de-fr", write: "stufen" }); },
     pool(mod) { const st = this.st(mod); return mod.items.filter((i) => st.grps.includes(i.grp) && st.modes.includes(i.mode)); },
-    stage(it) { return (it.mode === "df" || it.mode === "hr") && (state.items[it.id] || {}).box >= WRITE_FROM_BOX ? "write" : "choice"; },
+    stage(it) {
+      if (it.mode !== "df" && it.mode !== "hr") return "choice";
+      if (session && session.st.write === "immer") return "write";
+      return (state.items[it.id] || {}).box >= WRITE_FROM_BOX ? "write" : "choice";
+    },
 
     view(mod) {
       clearScreen();
@@ -685,8 +689,9 @@
           <div><b>Welche Wörter?</b></div>${chipsHtml(names, st.grps, "g")}
           <div><b>Wie üben?</b></div>${chipsHtml(MODE_KEYS, st.modes, "m", MODE_KEYS.map((k) => MODES[k].label))}
           <div class="muted small">${st.modes.map((k) => `<b>${MODES[k].label}:</b> ${MODES[k].info}`).join("<br>")}</div>
+          <div class="row"><span>Schreiben und Hören:</span>${seg("write", ["stufen", "immer"], st.write, ["zuerst auswählen", "immer schreiben"])}</div>
           <div class="row"><span>Karten pro Runde:</span>${seg("count", [10, 20, 30], st.count)}</div>
-          <div class="muted">${n} Karten in dieser Auswahl. Neue Wörter wählst du zuerst aus. Wenn du ein Wort 2× hintereinander richtig hattest, schreibst du es.</div>
+          <div class="muted">${n} Karten in dieser Auswahl. ${st.write === "immer" ? "Du schreibst jedes Wort selber, wie an der Prüfung." : "Neue Wörter wählst du zuerst aus. Wenn du ein Wort 2× hintereinander richtig hattest, schreibst du es."}</div>
           ${noVoice ? `<div class="hint">Auf diesem Gerät ist keine französische Stimme installiert. Die Aussprache klingt deshalb falsch. In den Einstellungen unter Sprache/Sprachausgabe kann man Französisch hinzufügen.</div>` : ""}
           ${st.modes.includes("sp") && !SpeechRec ? `<div class="hint">Dieser Browser kann Sprache nicht erkennen. Beim Sprechen kontrollierst du dich selber. Mit Chrome oder Edge prüft die App, was du sagst.</div>` : ""}
         </div>
@@ -699,6 +704,7 @@
       bindChips(st, "grps", names, () => this.view(mod), "g");
       bindChips(st, "modes", MODE_KEYS, () => this.view(mod), "m");
       on("[data-count]", (b) => { st.count = +b.dataset.count; save(); this.view(mod); });
+      on("[data-write]", (b) => { st.write = b.dataset.write; save(); this.view(mod); });
       $("go").onclick = () => this.start(mod);
       $("print").onclick = () => this.printView(mod);
       $("list").onclick = () => this.list(mod);
